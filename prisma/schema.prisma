@@ -1,0 +1,389 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String    @id @default(cuid())
+  name             String
+  email            String    @unique
+  passwordHash     String
+  phone            String?
+  cpfCnpj          String?
+  plan             Plan      @default(FREE)
+  pixKey           String?
+  pixKeyType       String?
+  bankName         String?
+  bankAgency       String?
+  bankAccount      String?
+  accountType      String?
+  asaasApiKey      String?
+  asaasWalletId    String?
+  autoReminder        Boolean   @default(false)
+  autoCollection      Boolean   @default(false)
+  autoFineEnabled     Boolean   @default(false)
+  autoFinePercent     Decimal?  @db.Decimal(5, 2)
+  autoInterestEnabled Boolean   @default(false)
+  autoInterestPercent Decimal?  @db.Decimal(5, 2)
+  isAdmin             Boolean   @default(false)
+  googleAccessToken   String?
+  googleRefreshToken  String?
+  referralCode        String?   @unique
+  referredById        String?
+  smsEnabled          Boolean   @default(false)
+  smsProvider         String?   // twilio, zenvia, etc
+  smsApiKey           String?
+  smsFrom             String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  customers          Customer[]
+  charges            Charge[]
+  account            Account?
+  whatsappSession    WhatsAppSession?
+  whatsappContacts   WhatsAppContact[]
+  scheduledMessages  ScheduledMessage[]
+  messageLogs        MessageLog[]
+  passwordResets     PasswordReset[]
+  pushSubscriptions  PushSubscription[]
+  tags               Tag[]
+  agreements         Agreement[]
+  messageTemplates   MessageTemplate[]
+  referredBy         User?      @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals          User[]     @relation("UserReferrals")
+  collectionSequences CollectionSequence[]
+  goals              Goal[]
+  smsLogs            SMSLog[]
+}
+
+model Account {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  totalReceived  Decimal  @default(0) @db.Decimal(12, 2)
+  totalPending   Decimal  @default(0) @db.Decimal(12, 2)
+  totalOverdue   Decimal  @default(0) @db.Decimal(12, 2)
+  updatedAt      DateTime @updatedAt
+}
+
+model Customer {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  email        String?
+  phone        String
+  cpfCnpj      String?
+  notes        String?
+  portalToken  String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  charges    Charge[]
+  tags       CustomerTag[]
+  agreements Agreement[]
+
+  @@index([userId])
+  @@index([portalToken])
+}
+
+model Tag {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name   String
+  color  String @default("#6b7280")
+
+  customers CustomerTag[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model CustomerTag {
+  customerId String
+  tagId      String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, tagId])
+}
+
+model Charge {
+  id                  String        @id @default(cuid())
+  userId              String
+  user                User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId          String
+  customer            Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  description         String
+  value               Decimal       @db.Decimal(10, 2)
+  dueDate             DateTime
+  status              ChargeStatus  @default(PENDING)
+  recurrence          RecurrenceType @default(NONE)
+  asaasPaymentId      String?       @unique
+  pixCode             String?
+  pixQrCodeBase64     String?
+  pixUrl              String?
+  fineAmount          Decimal?      @db.Decimal(10, 2)
+  interestAmount      Decimal?      @db.Decimal(10, 2)
+  parentChargeId      String?
+  agreementId         String?
+  collectionSequenceId String?
+  lastReminderAt      DateTime?
+  paidAt              DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  agreement Agreement? @relation(fields: [agreementId], references: [id])
+  partials  PaymentPartial[]
+
+  @@index([userId, status])
+  @@index([dueDate])
+  @@index([customerId])
+  @@index([agreementId])
+  @@index([userId])
+}
+
+model Agreement {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId      String
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  totalValue      Decimal  @db.Decimal(10, 2)
+  installments    Int
+  description     String
+  status          AgreementStatus @default(ACTIVE)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  charges Charge[]
+
+  @@index([userId])
+  @@index([customerId])
+}
+
+enum AgreementStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model CollectionSequence {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  steps       Json
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Goal {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  year      Int
+  month     Int      // 1-12
+  target    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, year, month])
+  @@index([userId])
+}
+
+model PaymentPartial {
+  id        String   @id @default(cuid())
+  chargeId  String
+  charge    Charge   @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(10, 2)
+  paidAt    DateTime @default(now())
+  method    String?  // pix, boleto, cash, etc
+  notes     String?
+  createdAt DateTime @default(now())
+
+  @@index([chargeId])
+}
+
+model SMSLog {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chargeId    String?
+  phone       String
+  message     String
+  success     Boolean  @default(true)
+  providerResponse String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model MessageTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum RecurrenceType {
+  NONE
+  MONTHLY
+}
+
+enum Plan {
+  FREE
+  MEDIUM
+  PRO
+}
+
+enum WhatsAppStatus {
+  DISCONNECTED
+  WAITING_QR
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+enum ScheduledMessageRecurrence {
+  ONCE
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  CUSTOM
+}
+
+enum ScheduledMessageStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model WhatsAppSession {
+  id           String         @id @default(cuid())
+  userId       String         @unique
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       WhatsAppStatus @default(DISCONNECTED)
+  instanceName String
+  profileName  String?
+  profilePhone String?
+  connectedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  contacts WhatsAppContact[]
+
+  @@index([userId])
+}
+
+model WhatsAppContact {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId  String
+  session    WhatsAppSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  name       String
+  phone      String
+  isSelected Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([userId, phone])
+  @@index([userId])
+  @@index([userId, isSelected])
+}
+
+model ScheduledMessage {
+  id               String                      @id @default(cuid())
+  userId           String
+  user             User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message          String
+  contacts         Json
+  scheduledAt      DateTime
+  recurrence       ScheduledMessageRecurrence  @default(ONCE)
+  customIntervalDays Int?
+  status           ScheduledMessageStatus      @default(PENDING)
+  includePixInfo   Boolean                     @default(false)
+  chargeValue      Decimal?                    @db.Decimal(10, 2)
+  lastSentAt       DateTime?
+  nextSendAt       DateTime?
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  @@index([userId])
+  @@index([status, nextSendAt])
+  @@index([userId, status])
+}
+
+enum MessageLogType {
+  PRE_DUE_REMINDER
+  OVERDUE_NOTICE
+  BULK_SEND
+  SCHEDULED_SEND
+  MANUAL_REMIND
+}
+
+model MessageLog {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        MessageLogType
+  contactName String
+  contactPhone String
+  message     String?
+  success     Boolean         @default(true)
+  chargeId    String?
+  createdAt   DateTime        @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
